@@ -1,0 +1,300 @@
+{
+  "version": 1,
+  "players": [
+    "Till",
+    "Aari",
+    "Alex",
+    "Luis",
+    "Otte",
+    "Luki"
+  ],
+  "bookings": [
+    {
+      "id": "b1",
+      "date": "2026-07-16",
+      "player": "Till",
+      "in": 50.0,
+      "out": 0.0
+    },
+    {
+      "id": "b2",
+      "date": "2026-07-16",
+      "player": "Aari",
+      "in": 50.0,
+      "out": 0.0
+    },
+    {
+      "id": "b3",
+      "date": "2026-07-16",
+      "player": "Alex",
+      "in": 50.0,
+      "out": 0.0
+    },
+    {
+      "id": "b4",
+      "date": "2026-07-16",
+      "player": "Luis",
+      "in": 50.0,
+      "out": 0.0
+    },
+    {
+      "id": "b5",
+      "date": "2026-07-16",
+      "player": "Otte",
+      "in": 50.0,
+      "out": 0.0
+    },
+    {
+      "id": "b6",
+      "date": "2026-07-20",
+      "player": "Till",
+      "in": 0.0,
+      "out": 210.0
+    },
+    {
+      "id": "b7",
+      "date": "2026-07-20",
+      "player": "Aari",
+      "in": 0.0,
+      "out": 210.0
+    },
+    {
+      "id": "b8",
+      "date": "2026-07-20",
+      "player": "Alex",
+      "in": 0.0,
+      "out": 210.0
+    },
+    {
+      "id": "b9",
+      "date": "2026-07-20",
+      "player": "Luis",
+      "in": 0.0,
+      "out": 210.0
+    },
+    {
+      "id": "b10",
+      "date": "2026-07-20",
+      "player": "Otte",
+      "in": 0.0,
+      "out": 210.0
+    },
+    {
+      "id": "b11",
+      "date": "2026-09-09",
+      "player": "Otte",
+      "in": 50.0,
+      "out": 0.0
+    },
+    {
+      "id": "b12",
+      "date": "2026-09-09",
+      "player": "Luki",
+      "in": 50.0,
+      "out": 0.0
+    },
+    {
+      "id": "b13",
+      "date": "2026-09-09",
+      "player": "Aari",
+      "in": 50.0,
+      "out": 0.0
+    },
+    {
+      "id": "b14",
+      "date": "2026-09-09",
+      "player": "Luis",
+      "in": 50.0,
+      "out": 0.0
+    },
+    {
+      "id": "b15",
+      "date": "2026-10-30",
+      "player": "Otte",
+      "in": 50.0,
+      "out": 0.0
+    },
+    {
+      "id": "b16",
+      "date": "2026-10-30",
+      "player": "Luki",
+      "in": 50.0,
+      "out": 0.0
+    },
+    {
+      "id": "b17",
+      "date": "2026-10-30",
+      "player": "Aari",
+      "in": 50.0,
+      "out": 0.0
+    },
+    {
+      "id": "b18",
+      "date": "2026-10-30",
+      "player": "Luis",
+      "in": 50.0,
+      "out": 0.0
+    },
+    {
+      "id": "b19",
+      "date": "2026-10-30",
+      "player": "Till",
+      "in": 50.0,
+      "out": 0.0
+    }
+  ],
+  "balances": [
+    {
+      "date": "2026-07-20",
+      "balance": 1150.0
+    },
+    {
+      "date": "2026-10-30",
+      "balance": 400.0
+    }
+  ],
+  "rounds": [
+    {
+      "id": "r1",
+      "slot": "Ring of Odin",
+      "player": "Luki",
+      "start": 650.0,
+      "end": 655.0
+    },
+    {
+      "id": "r2",
+      "slot": "Cowboy Gold",
+      "player": "Otte",
+      "start": 655.0,
+      "end": 635.0
+    },
+    {
+      "id": "r3",
+      "slot": "Wild North",
+      "player": "Aari",
+      "start": 635.0,
+      "end": 615.0
+    },
+    {
+      "id": "r4",
+      "slot": "Big Bamboo",
+      "player": "Till",
+      "start": 615.0,
+      "end": 630.0
+    },
+    {
+      "id": "r5",
+      "slot": "Hot Fiesta",
+      "player": "Luis",
+      "start": 630.0,
+      "end": 600.0
+    },
+    {
+      "id": "r6",
+      "slot": "Razor Shark",
+      "player": "Luki",
+      "start": 600.0,
+      "end": 572.0
+    },
+    {
+      "id": "r7",
+      "slot": "Razor Shark",
+      "player": "Otte",
+      "start": 572.0,
+      "end": 540.0
+    },
+    {
+      "id": "r8",
+      "slot": "Retro Tapes",
+      "player": "Aari",
+      "start": 540.0,
+      "end": 610.0
+    },
+    {
+      "id": "r9",
+      "slot": "Danger High Voltage",
+      "player": "Till",
+      "start": 610.0,
+      "end": 565.0
+    },
+    {
+      "id": "r10",
+      "slot": "Duck Hunters 2",
+      "player": "Luis",
+      "start": 565.0,
+      "end": 700.0
+    },
+    {
+      "id": "r11",
+      "slot": "Book of Dead",
+      "player": "Luki",
+      "start": 700.0,
+      "end": 660.0
+    },
+    {
+      "id": "r12",
+      "slot": "Steve Larry und Gogo",
+      "player": "Otte",
+      "start": 660.0,
+      "end": 636.0
+    },
+    {
+      "id": "r13",
+      "slot": "Trevor Hunter",
+      "player": "Aari",
+      "start": 636.0,
+      "end": 630.0
+    },
+    {
+      "id": "r14",
+      "slot": "Duck Hunters 2",
+      "player": "Aari",
+      "start": 630.0,
+      "end": 600.0
+    },
+    {
+      "id": "r15",
+      "slot": "La Dolce Vita",
+      "player": "Till",
+      "start": 600.0,
+      "end": 550.0
+    },
+    {
+      "id": "r16",
+      "slot": "Lobster",
+      "player": "Luis",
+      "start": 550.0,
+      "end": 525.0
+    },
+    {
+      "id": "r17",
+      "slot": "Ice Fishing",
+      "player": "Luis",
+      "start": 525.0,
+      "end": 515.0
+    },
+    {
+      "id": "r18",
+      "slot": "Roulette",
+      "player": "Luis",
+      "start": 515.0,
+      "end": 500.0
+    },
+    {
+      "id": "r19",
+      "slot": "Retro Tapes",
+      "player": "Luki",
+      "start": 500.0,
+      "end": 473.0
+    },
+    {
+      "id": "r20",
+      "slot": "Duck Hunters",
+      "player": "Alle",
+      "start": 473.0,
+      "end": 700.0
+    }
+  ],
+  "balance": 700.0,
+  "updated": "2026-11-03T12:00:00.000Z"
+}
