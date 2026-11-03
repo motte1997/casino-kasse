@@ -242,6 +242,61 @@ function group(rounds,key){
   }
   return [...map.values()].sort((a,b)=>b.sum-a.sum);
 }
+
+/* ---- Zusammenführen: jede Zeile hat eine Id und einen Zeitstempel (ts); die neuere Änderung gewinnt.
+        Gelöschtes bleibt als Marker (tomb) erhalten, damit es auf anderen Geräten nicht wieder auftaucht. ---- */
+function sj(v){return JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(q=>[q,x[q]])):x);}
+function stable(d){return sj({...d,updated:0});}
+function canon(d){
+  const cmp=(a,b)=>a<b?-1:a>b?1:0;
+  d.rounds.sort((a,b)=>(a.at-b.at)||cmp(a.id,b.id));
+  d.bookings.sort((a,b)=>cmp(a.date,b.date)||(a.at-b.at)||cmp(a.id,b.id));
+  d.balances.sort((a,b)=>cmp(a.date,b.date));
+  const tomb={}; Object.keys(d.tomb).sort().forEach(k=>{tomb[k]=d.tomb[k];}); d.tomb=tomb;
+  const pm={}; Object.keys(d.pmeta).sort().forEach(k=>{pm[k]=d.pmeta[k];}); d.pmeta=pm;
+  d.players=Object.keys(d.pmeta).filter(n=>!d.pmeta[n].del).sort((a,b)=>(d.pmeta[a].ord-d.pmeta[b].ord)||cmp(a,b));
+  return d;
+}
+function normalize(d){
+  d=(d&&typeof d==='object')?d:{};
+  const n=(v,def=0)=>isFinite(+v)&&v!==null&&v!==''?+v:def;
+  const tomb={}; if(d.tomb&&typeof d.tomb==='object') for(const k of Object.keys(d.tomb)) tomb[k]=n(d.tomb[k]);
+  const dead=(id,ts)=>id in tomb&&tomb[id]>=ts;
+  const rounds=(d.rounds||[]).map((r,i)=>({id:String(r.id||uid()),slot:String(r.slot),player:String(r.player),start:n(r.start),end:n(r.end),
+    ...(r.date?{date:String(r.date)}:{}),at:n(r.at,i+1),ts:n(r.ts)})).filter(r=>!dead(r.id,r.ts));
+  const bookings=(d.bookings||[]).map((b,i)=>({id:String(b.id||uid()),date:String(b.date),player:String(b.player),
+    in:n(b.in),out:n(b.out),at:n(b.at,i+1),ts:n(b.ts)})).filter(b=>!dead(b.id,b.ts));
+  const balances=(d.balances||[]).map(x=>({date:String(x.date),balance:n(x.balance),ts:n(x.ts)})).filter(x=>!dead('bal:'+x.date,x.ts));
+  const pmeta={};
+  if(d.pmeta&&typeof d.pmeta==='object') for(const k of Object.keys(d.pmeta)){const m=d.pmeta[k]; pmeta[k]={ord:n(m.ord),ts:n(m.ts),del:!!m.del};}
+  (Array.isArray(d.players)?d.players:[]).forEach((p,i)=>{p=String(p); if(!pmeta[p]) pmeta[p]={ord:i,ts:0,del:false};});
+  return canon({version:2,players:[],pmeta,tomb,bookings,balances,rounds,
+    balance:d.balance!=null?n(d.balance):(rounds.length?rounds[rounds.length-1].end:0),
+    balanceTs:n(d.balanceTs),updated:d.updated||new Date().toISOString()});
+}
+function mergeList(la,lb,keyOf,tomb){
+  const m=new Map();
+  for(const it of [...la,...lb]){
+    const k=keyOf(it), cur=m.get(k);
+    if(!cur||it.ts>cur.ts||(it.ts===cur.ts&&sj(it)>sj(cur))) m.set(k,it);
+  }
+  return [...m.values()].filter(it=>!(keyOf(it) in tomb&&tomb[keyOf(it)]>=it.ts));
+}
+function merge(a,b){
+  const tomb={...a.tomb}; for(const k of Object.keys(b.tomb)) tomb[k]=Math.max(tomb[k]||0,b.tomb[k]);
+  const pmeta={};
+  for(const k of new Set([...Object.keys(a.pmeta),...Object.keys(b.pmeta)])){
+    const x=a.pmeta[k], y=b.pmeta[k];
+    pmeta[k]=!x?y:!y?x:(y.ts>x.ts?y:x.ts>y.ts?x:(sj(y)>sj(x)?y:x));
+  }
+  const useA=a.balanceTs>b.balanceTs||(a.balanceTs===b.balanceTs&&a.balance>=b.balance);
+  return canon({version:2,players:[],pmeta,tomb,
+    bookings:mergeList(a.bookings,b.bookings,x=>x.id,tomb),
+    rounds:mergeList(a.rounds,b.rounds,x=>x.id,tomb),
+    balances:mergeList(a.balances,b.balances,x=>'bal:'+x.date,tomb),
+    balance:useA?a.balance:b.balance,balanceTs:Math.max(a.balanceTs,b.balanceTs),
+    updated:a.updated>b.updated?a.updated:b.updated});
+}
 /* MODEL-END */
 
 /* ======================================================================
@@ -266,7 +321,7 @@ const rnd2=x=>String(Math.round(x*100)/100);
 /* ======================================================================
    Zustand, Speicher
    ====================================================================== */
-const FALLBACK={"version": 1, "players": ["Till", "Aari", "Alex", "Luis", "Otte", "Luki"], "bookings": [{"id": "b1", "date": "2026-07-16", "player": "Till", "in": 50.0, "out": 0.0}, {"id": "b2", "date": "2026-07-16", "player": "Aari", "in": 50.0, "out": 0.0}, {"id": "b3", "date": "2026-07-16", "player": "Alex", "in": 50.0, "out": 0.0}, {"id": "b4", "date": "2026-07-16", "player": "Luis", "in": 50.0, "out": 0.0}, {"id": "b5", "date": "2026-07-16", "player": "Otte", "in": 50.0, "out": 0.0}, {"id": "b6", "date": "2026-07-20", "player": "Till", "in": 0.0, "out": 210.0}, {"id": "b7", "date": "2026-07-20", "player": "Aari", "in": 0.0, "out": 210.0}, {"id": "b8", "date": "2026-07-20", "player": "Alex", "in": 0.0, "out": 210.0}, {"id": "b9", "date": "2026-07-20", "player": "Luis", "in": 0.0, "out": 210.0}, {"id": "b10", "date": "2026-07-20", "player": "Otte", "in": 0.0, "out": 210.0}, {"id": "b11", "date": "2026-09-09", "player": "Otte", "in": 50.0, "out": 0.0}, {"id": "b12", "date": "2026-09-09", "player": "Luki", "in": 50.0, "out": 0.0}, {"id": "b13", "date": "2026-09-09", "player": "Aari", "in": 50.0, "out": 0.0}, {"id": "b14", "date": "2026-09-09", "player": "Luis", "in": 50.0, "out": 0.0}, {"id": "b15", "date": "2026-10-30", "player": "Otte", "in": 50.0, "out": 0.0}, {"id": "b16", "date": "2026-10-30", "player": "Luki", "in": 50.0, "out": 0.0}, {"id": "b17", "date": "2026-10-30", "player": "Aari", "in": 50.0, "out": 0.0}, {"id": "b18", "date": "2026-10-30", "player": "Luis", "in": 50.0, "out": 0.0}, {"id": "b19", "date": "2026-10-30", "player": "Till", "in": 50.0, "out": 0.0}], "balances": [{"date": "2026-07-20", "balance": 1150.0}, {"date": "2026-10-30", "balance": 400.0}], "rounds": [{"id": "r1", "slot": "Ring of Odin", "player": "Luki", "start": 650.0, "end": 655.0}, {"id": "r2", "slot": "Cowboy Gold", "player": "Otte", "start": 655.0, "end": 635.0}, {"id": "r3", "slot": "Wild North", "player": "Aari", "start": 635.0, "end": 615.0}, {"id": "r4", "slot": "Big Bamboo", "player": "Till", "start": 615.0, "end": 630.0}, {"id": "r5", "slot": "Hot Fiesta", "player": "Luis", "start": 630.0, "end": 600.0}, {"id": "r6", "slot": "Razor Shark", "player": "Luki", "start": 600.0, "end": 572.0}, {"id": "r7", "slot": "Razor Shark", "player": "Otte", "start": 572.0, "end": 540.0}, {"id": "r8", "slot": "Retro Tapes", "player": "Aari", "start": 540.0, "end": 610.0}, {"id": "r9", "slot": "Danger High Voltage", "player": "Till", "start": 610.0, "end": 565.0}, {"id": "r10", "slot": "Duck Hunters 2", "player": "Luis", "start": 565.0, "end": 700.0}, {"id": "r11", "slot": "Book of Dead", "player": "Luki", "start": 700.0, "end": 660.0}, {"id": "r12", "slot": "Steve Larry und Gogo", "player": "Otte", "start": 660.0, "end": 636.0}, {"id": "r13", "slot": "Trevor Hunter", "player": "Aari", "start": 636.0, "end": 630.0}, {"id": "r14", "slot": "Duck Hunters 2", "player": "Aari", "start": 630.0, "end": 600.0}, {"id": "r15", "slot": "La Dolce Vita", "player": "Till", "start": 600.0, "end": 550.0}, {"id": "r16", "slot": "Lobster", "player": "Luis", "start": 550.0, "end": 525.0}, {"id": "r17", "slot": "Ice Fishing", "player": "Luis", "start": 525.0, "end": 515.0}, {"id": "r18", "slot": "Roulette", "player": "Luis", "start": 515.0, "end": 500.0}, {"id": "r19", "slot": "Retro Tapes", "player": "Luki", "start": 500.0, "end": 473.0}, {"id": "r20", "slot": "Duck Hunters", "player": "Alle", "start": 473.0, "end": 700.0}], "balance": 700.0, "updated": "2026-11-03T12:00:00.000Z"};
+const FALLBACK={"version":2,"players":["Till","Aari","Alex","Luis","Otte","Luki"],"pmeta":{"Aari":{"ord":1,"ts":0,"del":false},"Alex":{"ord":2,"ts":0,"del":false},"Luis":{"ord":3,"ts":0,"del":false},"Luki":{"ord":5,"ts":0,"del":false},"Otte":{"ord":4,"ts":0,"del":false},"Till":{"ord":0,"ts":0,"del":false}},"tomb":{},"bookings":[{"id":"b1","date":"2026-07-16","player":"Till","in":50,"out":0,"at":1,"ts":0},{"id":"b2","date":"2026-07-16","player":"Aari","in":50,"out":0,"at":2,"ts":0},{"id":"b3","date":"2026-07-16","player":"Alex","in":50,"out":0,"at":3,"ts":0},{"id":"b4","date":"2026-07-16","player":"Luis","in":50,"out":0,"at":4,"ts":0},{"id":"b5","date":"2026-07-16","player":"Otte","in":50,"out":0,"at":5,"ts":0},{"id":"b6","date":"2026-07-20","player":"Till","in":0,"out":210,"at":6,"ts":0},{"id":"b7","date":"2026-07-20","player":"Aari","in":0,"out":210,"at":7,"ts":0},{"id":"b8","date":"2026-07-20","player":"Alex","in":0,"out":210,"at":8,"ts":0},{"id":"b9","date":"2026-07-20","player":"Luis","in":0,"out":210,"at":9,"ts":0},{"id":"b10","date":"2026-07-20","player":"Otte","in":0,"out":210,"at":10,"ts":0},{"id":"b11","date":"2026-09-09","player":"Otte","in":50,"out":0,"at":11,"ts":0},{"id":"b12","date":"2026-09-09","player":"Luki","in":50,"out":0,"at":12,"ts":0},{"id":"b13","date":"2026-09-09","player":"Aari","in":50,"out":0,"at":13,"ts":0},{"id":"b14","date":"2026-09-09","player":"Luis","in":50,"out":0,"at":14,"ts":0},{"id":"b15","date":"2026-10-30","player":"Otte","in":50,"out":0,"at":15,"ts":0},{"id":"b16","date":"2026-10-30","player":"Luki","in":50,"out":0,"at":16,"ts":0},{"id":"b17","date":"2026-10-30","player":"Aari","in":50,"out":0,"at":17,"ts":0},{"id":"b18","date":"2026-10-30","player":"Luis","in":50,"out":0,"at":18,"ts":0},{"id":"b19","date":"2026-10-30","player":"Till","in":50,"out":0,"at":19,"ts":0}],"balances":[{"date":"2026-07-20","balance":1150,"ts":0},{"date":"2026-10-30","balance":400,"ts":0}],"rounds":[{"id":"r1","slot":"Ring of Odin","player":"Luki","start":650,"end":655,"at":1,"ts":0},{"id":"r2","slot":"Cowboy Gold","player":"Otte","start":655,"end":635,"at":2,"ts":0},{"id":"r3","slot":"Wild North","player":"Aari","start":635,"end":615,"at":3,"ts":0},{"id":"r4","slot":"Big Bamboo","player":"Till","start":615,"end":630,"at":4,"ts":0},{"id":"r5","slot":"Hot Fiesta","player":"Luis","start":630,"end":600,"at":5,"ts":0},{"id":"r6","slot":"Razor Shark","player":"Luki","start":600,"end":572,"at":6,"ts":0},{"id":"r7","slot":"Razor Shark","player":"Otte","start":572,"end":540,"at":7,"ts":0},{"id":"r8","slot":"Retro Tapes","player":"Aari","start":540,"end":610,"at":8,"ts":0},{"id":"r9","slot":"Danger High Voltage","player":"Till","start":610,"end":565,"at":9,"ts":0},{"id":"r10","slot":"Duck Hunters 2","player":"Luis","start":565,"end":700,"at":10,"ts":0},{"id":"r11","slot":"Book of Dead","player":"Luki","start":700,"end":660,"at":11,"ts":0},{"id":"r12","slot":"Steve Larry und Gogo","player":"Otte","start":660,"end":636,"at":12,"ts":0},{"id":"r13","slot":"Trevor Hunter","player":"Aari","start":636,"end":630,"at":13,"ts":0},{"id":"r14","slot":"Duck Hunters 2","player":"Aari","start":630,"end":600,"at":14,"ts":0},{"id":"r15","slot":"La Dolce Vita","player":"Till","start":600,"end":550,"at":15,"ts":0},{"id":"r16","slot":"Lobster","player":"Luis","start":550,"end":525,"at":16,"ts":0},{"id":"r17","slot":"Ice Fishing","player":"Luis","start":525,"end":515,"at":17,"ts":0},{"id":"r18","slot":"Roulette","player":"Luis","start":515,"end":500,"at":18,"ts":0},{"id":"r19","slot":"Retro Tapes","player":"Luki","start":500,"end":473,"at":19,"ts":0},{"id":"r20","slot":"Duck Hunters","player":"Alle","start":473,"end":700,"at":20,"ts":0}],"balance":700,"balanceTs":0,"updated":"2026-11-03T12:00:00.000Z"};
 const K={data:'ck.data',meta:'ck.meta',cfg:'ck.cfg'};
 const lsGet=(k,def)=>{try{const v=localStorage.getItem(k); return v?JSON.parse(v):def;}catch(e){return def;}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}};
@@ -279,39 +334,31 @@ function defaultCfg(){
   }
   return {repo,branch:'main',path:'data.json',token:'',auto:true};
 }
-function normalize(d){
-  d=(d&&typeof d==='object')?d:{};
-  const rounds=(d.rounds||[]).map(r=>({id:r.id||uid(),slot:String(r.slot),player:String(r.player),start:+r.start||0,end:+r.end||0,...(r.date?{date:String(r.date)}:{})}));
-  return {
-    version:1,
-    players:Array.isArray(d.players)?d.players.map(String):[],
-    bookings:(d.bookings||[]).map(b=>({id:b.id||uid(),date:String(b.date),player:String(b.player),in:+b.in||0,out:+b.out||0})),
-    balances:(d.balances||[]).map(x=>({date:String(x.date),balance:+x.balance||0})),
-    rounds,
-    balance:d.balance!=null?+d.balance:(rounds.length?rounds[rounds.length-1].end:0),
-    updated:d.updated||new Date().toISOString()
-  };
-}
 const S={
   data:normalize(lsGet(K.data,null)||FALLBACK||{}),
-  meta:Object.assign({dirty:false,baseSha:null},lsGet(K.meta,{})),
+  meta:Object.assign({dirty:false,baseSha:null,lastOk:0},lsGet(K.meta,{})),
   cfg:Object.assign(defaultCfg(),lsGet(K.cfg,{})),
   ui:{tab:'home',games:'log'},
-  busy:false,err:null,rev:0,lastPull:0,pending:false,timer:null
+  busy:false,err:null,rev:0,lastSync:0,again:false,timer:null
 };
 function persist(){lsSet(K.data,S.data); lsSet(K.meta,S.meta); lsSet(K.cfg,S.cfg);}
+const now=()=>Date.now();
+function setBalance(x,v){x.balance=v; x.balanceTs=now();}
+function tombstone(x,id){x.tomb[id]=now();}
 function commit(fn,msg){
-  fn(S.data);
+  fn(S.data); canon(S.data);
   S.data.updated=new Date().toISOString();
   S.rev++; S.meta.dirty=true; persist(); render(); schedulePush();
   if(msg) toast(msg);
 }
 
 /* ======================================================================
-   GitHub-Sync (optional, mit Token)
+   Abgleich über GitHub (zusammenführend: Änderungen mehrerer Geräte gehen nie verloren)
    ====================================================================== */
 const b64enc=str=>{const b=new TextEncoder().encode(str); let s=''; b.forEach(c=>s+=String.fromCharCode(c)); return btoa(s);};
 const b64dec=b64=>{const s=atob(b64.replace(/\s/g,'')); return new TextDecoder().decode(Uint8Array.from(s,c=>c.charCodeAt(0)));};
+const b64u=str=>b64enc(str).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64u=str=>b64dec(str.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-str.length%4)%4));
 const ghUrl=()=>`https://api.github.com/repos/${S.cfg.repo}/contents/${S.cfg.path.split('/').map(encodeURIComponent).join('/')}`;
 const ghHead=()=>({Authorization:'Bearer '+S.cfg.token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'});
 async function ghGet(){
@@ -331,63 +378,67 @@ function errMsg(e){
   if(e&&e.status===401) return 'Token ungültig oder abgelaufen';
   if(e&&e.status===403) return 'Keine Berechtigung: Token braucht „Contents: Read and write“';
   if(e&&e.status===404) return 'Repository oder Datei nicht gefunden';
-  if(e&&e.status===409) return 'Konflikt: bitte neu laden';
-  if(e&&e.status===422) return 'GitHub hat die Änderung abgelehnt, bitte neu laden';
+  if(e&&(e.status===409||e.status===422)) return 'Gleichzeitige Änderung, wird beim nächsten Abgleich erneut versucht';
   return 'Keine Verbindung';
 }
 const hasToken=()=>!!(S.cfg.token&&S.cfg.repo);
-const strip=d=>JSON.stringify({...d,updated:0});
+const strip=stable;
 function setBusy(b){S.busy=b; renderChrome();}
 
-async function pullNow(manual){
-  if(S.busy) return;
-  if(S.meta.dirty&&!manual) return;
-  if(S.meta.dirty&&manual&&!confirm('Es gibt lokale Änderungen, die noch nicht gespeichert sind. Mit dem Stand von GitHub überschreiben?')) return;
-  setBusy(true);
-  try{
-    let res;
-    if(hasToken()) res=await ghGet();
-    else{
-      const r=await fetch('data.json?t='+Date.now(),{cache:'no-store'});
-      if(!r.ok){const e=new Error('HTTP '+r.status); e.status=r.status; throw e;}
-      res={data:normalize(await r.json()),sha:null};
-    }
-    S.data=res.data; S.meta={dirty:false,baseSha:res.sha}; S.err=null; persist();
-    if(manual) toast('Aktualisiert');
-  }catch(e){
-    S.err=navigator.onLine===false?null:errMsg(e);
-    if(manual) toast(navigator.onLine===false?'Du bist offline':errMsg(e));
-  }finally{
-    S.lastPull=Date.now(); setBusy(false); renderSoft();
+async function fetchRemote(){
+  if(hasToken()){
+    try{ return await ghGet(); }catch(e){ if(e.status===404) return null; throw e; }
   }
+  const r=await fetch('data.json?t='+Date.now(),{cache:'no-store'});
+  if(r.status===404) return null;
+  if(!r.ok){const e=new Error('HTTP '+r.status); e.status=r.status; throw e;}
+  return {sha:null,data:normalize(await r.json())};
 }
-async function pushNow(manual){
-  if(!hasToken()){ if(manual) toast('Zuerst unter Einstellungen den GitHub-Zugang einrichten'); return; }
-  if(S.busy){ S.pending=true; return; }
+/* Holt den Stand von GitHub, führt ihn mit dem lokalen zusammen und schreibt das Ergebnis zurück.
+   Bei gleichzeitigem Schreiben eines anderen Geräts (Konflikt) wird automatisch neu zusammengeführt. */
+async function syncNow(manual){
+  if(S.busy){S.again=true; return;}
   setBusy(true);
-  const rev0=S.rev, snapshot=JSON.parse(JSON.stringify(S.data));
+  const before=strip(S.data), rev0=S.rev;
   try{
-    let remote=null;
-    try{ remote=await ghGet(); }catch(e){ if(e.status!==404) throw e; }
-    if(remote&&remote.sha!==S.meta.baseSha&&strip(remote.data)!==strip(snapshot)){
-      if(!confirm('Auf GitHub gibt es neuere Änderungen, vermutlich von jemand anderem.\n\nOK: trotzdem überschreiben\nAbbrechen: später den Stand von GitHub laden')){
-        S.err='Konflikt: erst neu laden'; return;
-      }
+    for(let i=0;i<4;i++){
+      const remote=await fetchRemote();
+      S.data=remote?merge(S.data,remote.data):S.data;
+      if(!hasToken()) break;
+      if(remote&&strip(S.data)===strip(remote.data)){S.meta.baseSha=remote.sha; break;}
+      try{
+        S.meta.baseSha=await ghPut(JSON.parse(JSON.stringify(S.data)),remote?remote.sha:undefined);
+        break;
+      }catch(e){ if((e.status===409||e.status===422)&&i<3) continue; throw e; }
     }
-    const sha=await ghPut(snapshot,remote?remote.sha:undefined);
-    S.meta={dirty:S.rev!==rev0,baseSha:sha}; S.err=null; persist();
-    if(manual) toast('Auf GitHub gespeichert');
+    if(hasToken()&&S.rev===rev0) S.meta.dirty=false;
+    S.meta.lastOk=Date.now(); S.err=null; persist();
+    if(manual) toast(hasToken()?'Abgeglichen':'Aktualisiert');
   }catch(e){
-    S.err=navigator.onLine===false?null:errMsg(e);
-    if(manual) toast(navigator.onLine===false?'Du bist offline, wird später gespeichert':errMsg(e));
+    S.err=navigator.onLine===false?null:errMsg(e); persist();
+    if(manual) toast(navigator.onLine===false?'Du bist offline, es wird später abgeglichen':errMsg(e));
   }finally{
-    setBusy(false); renderSoft();
-    if(S.pending){S.pending=false; if(S.meta.dirty) schedulePush();}
+    S.lastSync=Date.now(); setBusy(false);
+    if(strip(S.data)!==before) renderSoft(); else renderChrome();
+    if(S.again){S.again=false; schedulePush();}
   }
 }
 function schedulePush(){
   clearTimeout(S.timer);
-  if(hasToken()&&S.cfg.auto) S.timer=setTimeout(()=>pushNow(false),1500);
+  if(hasToken()) S.timer=setTimeout(()=>syncNow(false),1500);
+}
+
+/* Einladung: ein Link bzw. Code enthält den Zugang, damit sich Mitspieler mit einem Tipp verbinden */
+const inviteCode=()=>b64u(JSON.stringify({r:S.cfg.repo,b:S.cfg.branch,p:S.cfg.path,t:S.cfg.token}));
+const inviteLink=()=>location.origin+location.pathname+'#join='+inviteCode();
+function joinWith(input){
+  try{
+    let c=String(input).trim(); const i=c.indexOf('#join='); if(i>=0) c=c.slice(i+6);
+    const j=JSON.parse(unb64u(c));
+    if(!j.r||!j.t||!/^[^/\s]+\/[^/\s]+$/.test(j.r)) throw new Error('bad');
+    S.cfg={...S.cfg,repo:j.r,branch:j.b||'main',path:j.p||'data.json',token:j.t};
+    persist(); toast('Zugang eingerichtet'); render(); syncNow(true); return true;
+  }catch(e){ toast('Einladungscode ungültig'); return false; }
 }
 
 /* ======================================================================
@@ -520,31 +571,41 @@ function viewAcct(D){
 }
 
 function syncLine(){
-  if(!hasToken()) return 'Kein Zugang eingerichtet. Änderungen bleiben auf diesem Gerät.';
+  if(!hasToken()) return 'Nicht verbunden. Du siehst den Stand der Seite, eigene Änderungen bleiben auf diesem Gerät.';
   if(S.err) return 'Fehler: '+S.err;
-  if(S.busy) return 'Synchronisiere …';
-  return S.meta.dirty?'Es gibt Änderungen, die noch nicht auf GitHub sind.':'Alles auf GitHub gespeichert.';
+  if(S.busy) return 'Gleiche ab …';
+  const t=S.meta.lastOk?new Date(S.meta.lastOk).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}):'';
+  return (S.meta.dirty?'Es gibt Änderungen, die noch nicht abgeglichen sind. ':'Alles abgeglichen. ')+(t?`Zuletzt um ${t} Uhr.`:'');
 }
 function viewMore(D){
-  const c=S.cfg;
+  const c=S.cfg, linked=hasToken();
   const used=new Set([...S.data.bookings.map(b=>b.player),...S.data.rounds.map(r=>r.player)]);
   const tags=S.data.players.map(p=>`<span class="tag">${chip(p,26)}<span>${esc(p)}</span>${used.has(p)?'<span style="width:6px"></span>':`<button class="x" data-act="delplayer" data-name="${esc(p)}" aria-label="${esc(p)} entfernen">×</button>`}</span>`).join('');
-  return `
-  <h2 class="sec">Gemeinsame Daten auf GitHub</h2>
-  <div class="blk"><p>${esc(syncLine())}</p>
-    <form id="cfgform" autocomplete="off">
+  const cfgForm=`<form id="cfgform" autocomplete="off">
       <label class="field"><span>Repository (Name/Repo)</span><input name="repo" value="${esc(c.repo)}" placeholder="meinname/casino-kasse" autocapitalize="off" spellcheck="false"></label>
       <div class="two">
         <label class="field"><span>Branch</span><input name="branch" value="${esc(c.branch)}" autocapitalize="off" spellcheck="false"></label>
         <label class="field"><span>Datei</span><input name="path" value="${esc(c.path)}" autocapitalize="off" spellcheck="false"></label>
       </div>
       <label class="field"><span>Zugangs-Token</span><input name="token" type="password" value="${esc(c.token)}" placeholder="github_pat_…" autocapitalize="off" spellcheck="false">
-        <small>Fine-grained Token nur für dieses Repository mit „Contents: Read and write“. Es wird nur auf diesem Gerät gespeichert.</small></label>
-      <label class="line" style="border:0"><span>Änderungen automatisch speichern</span><input type="checkbox" name="auto" ${c.auto?'checked':''} style="width:24px;min-height:24px;height:24px"></label>
-      <div class="btnrow"><button class="btn small" type="submit">Zugang speichern</button>
-        <button class="btn ghost small" type="button" data-act="push">Jetzt speichern</button>
-        <button class="btn ghost small" type="button" data-act="pullmanual">Neu laden</button></div>
-    </form></div>
+        <small>Fine-grained Token nur für dieses Repository mit „Contents: Read and write“.</small></label>
+      <div class="btnrow"><button class="btn small" type="submit">Zugang speichern</button>${linked?'<button class="btn danger small" type="button" data-act="disconnect">Trennen</button>':''}</div>
+    </form>`;
+  const syncBlock=linked?`
+    <p>${esc(syncLine())}</p>
+    <div class="btnrow"><button class="btn small" data-act="share">Einladung teilen</button>
+      <button class="btn ghost small" data-act="copycode">Code kopieren</button>
+      <button class="btn ghost small" data-act="pull">Jetzt abgleichen</button></div>
+    <p>Mitspieler öffnen den Link einmal und sind verbunden. Der Link enthält den Zugang, teile ihn nur in eurer Gruppe. Bei der installierten iPhone-App den Code unter „Einladungscode“ einfügen.</p>
+    <details><summary>Zugang ändern oder trennen</summary>${cfgForm}</details>`:`
+    <p>${esc(syncLine())}</p>
+    <form id="joinform" autocomplete="off"><label class="field"><span>Einladungscode oder Link einfügen</span>
+      <input name="code" placeholder="Code aus der Einladung" autocapitalize="off" spellcheck="false"></label>
+      <div class="btnrow"><button class="btn small" type="submit">Verbinden</button></div></form>
+    <details><summary>Selbst einrichten (Token)</summary>${cfgForm}</details>`;
+  return `
+  <h2 class="sec">Gemeinsame Daten</h2>
+  <div class="blk">${syncBlock}</div>
 
   <h2 class="sec">Kontostand</h2>
   <div class="blk"><div class="line"><span class="num" style="font-size:20px;font-weight:700">${eur(D.balance)}</span>
@@ -560,12 +621,13 @@ function viewMore(D){
   <h2 class="sec">Daten sichern</h2>
   <div class="blk"><div class="btnrow"><button class="btn ghost small" data-act="export">Als Datei speichern</button>
     <button class="btn ghost small" data-act="copy">In Zwischenablage</button>
-    <label class="btn ghost small" style="display:inline-grid;place-items:center">Datei laden<input id="imp" type="file" accept="application/json,.json" hidden></label></div></div>
+    <label class="btn ghost small" style="display:inline-grid;place-items:center">Datei zusammenführen<input id="imp" type="file" accept="application/json,.json" hidden></label></div></div>
 
   <h2 class="sec">So wird gerechnet</h2>
   <div class="blk">
     <details><summary>Wem gehört wie viel?</summary><p>Jeder Euro im Topf ist in Anteile aufgeteilt. Wer einzahlt, kauft Anteile zum aktuellen Anteilswert. Wer sich etwas auszahlen lässt, verkauft Anteile. Gewinne und Verluste verändern nur den Wert eines Anteils. So bekommt jeder genau im Verhältnis seines eingesetzten Kapitals Gewinn oder Verlust, auch wer in einer Runde nicht dabei war oder nur teilweise ausbezahlt wurde.</p></details>
     <details><summary>Was bedeutet „Kontostand davor“?</summary><p>Bei jeder Buchung wird der Stand des Kontos vor den Buchungen dieses Tages festgehalten. Die Differenz zum Stand nach der vorherigen Buchung ist der Gewinn oder Verlust dazwischen.</p></details>
+    <details><summary>Wie funktioniert der Abgleich?</summary><p>Jede Änderung bekommt einen Zeitstempel. Beim Abgleich werden die Daten aller Geräte zusammengeführt, bei derselben Zeile gewinnt die neuere Änderung. Wenn zwei Leute gleichzeitig etwas eintragen, bleiben beide Einträge erhalten. Nur beim Kontostand zählt der zuletzt gesetzte Wert. Weicht er vom echten Konto ab, korrigiere ihn unter „Kontostand“.</p></details>
     <details><summary>Gewinn gesamt</summary><p>Kontostand minus alle Einzahlungen plus alle Auszahlungen. Auszahlungen aus früheren Runden sind damit eingerechnet.</p></details>
     <details><summary>Spielergebnis</summary><p>Das Ergebnis der einzelnen Spielrunden zeigt, wer gut oder schlecht gespielt hat. Es verändert die Anteile nicht.</p></details>
   </div>
@@ -581,11 +643,11 @@ function viewMore(D){
 function renderChrome(){
   const st=$('#state'), rf=$('#refresh');
   let s='ok',t='Aktuell';
-  if(S.busy){s='busy';t='Speichert …';}
+  if(S.busy){s='busy';t='Gleicht ab …';}
   else if(S.err){s='err';t='Fehler, tippen';}
   else if(navigator.onLine===false&&S.meta.dirty){s='dirty';t='Offline, lokal';}
-  else if(S.meta.dirty){s='dirty';t=hasToken()?'Nicht gespeichert':'Nur lokal';}
-  else if(hasToken()){t='Gespeichert';}
+  else if(S.meta.dirty){s='dirty';t=hasToken()?'Nicht abgeglichen':'Nur lokal';}
+  else if(hasToken()){t='Synchron';}
   st.dataset.s=s; st.textContent=t;
   rf.innerHTML=ICON.refresh; rf.classList.toggle('spin',S.busy);
 }
@@ -662,10 +724,10 @@ function roundSheet(id){
       closeSheet();
       commit(x=>{
         if(r){
-          const o=x.rounds.find(q=>q.id===id); Object.assign(o,{slot,player,start,end});
-          if(x.rounds[x.rounds.length-1].id===id) x.balance=end;
+          const o=x.rounds.find(q=>q.id===id); Object.assign(o,{slot,player,start,end,ts:now()});
+          if(x.rounds[x.rounds.length-1].id===id) setBalance(x,end);
         }else{
-          x.rounds.push({id:uid(),slot,player,start,end,date:today()}); x.balance=end;
+          x.rounds.push({id:uid(),slot,player,start,end,date:today(),at:now(),ts:now()}); setBalance(x,end);
         }
       },'Gespeichert');
     };
@@ -675,8 +737,8 @@ function roundSheet(id){
       closeSheet();
       commit(x=>{
         const gone=x.rounds.find(q=>q.id===id), wasLast=x.rounds[x.rounds.length-1].id===id;
-        x.rounds=x.rounds.filter(q=>q.id!==id);
-        if(wasLast) x.balance=gone.start;
+        x.rounds=x.rounds.filter(q=>q.id!==id); tombstone(x,id);
+        if(wasLast) setBalance(x,gone.start);
       },'Gelöscht');
     };
   });
@@ -721,15 +783,15 @@ function bookingSheet(id){
       closeSheet();
       commit(x=>{
         let be=x.balances.find(q=>q.date===date); const had=!!be;
-        if(!be){be={date,balance:before}; x.balances.push(be);} else be.balance=before;
+        if(!be){be={date,balance:before,ts:now()}; x.balances.push(be);} else {be.balance=before; be.ts=now();}
         if(b){
           const o=x.bookings.find(q=>q.id===id), oldNet=(o.in||0)-(o.out||0);
-          Object.assign(o,{date,player:[...sel][0],in:kind==='in'?amount:0,out:kind==='out'?amount:0});
-          x.balance+=sign*amount-oldNet;
+          Object.assign(o,{date,player:[...sel][0],in:kind==='in'?amount:0,out:kind==='out'?amount:0,ts:now()});
+          setBalance(x,x.balance+sign*amount-oldNet);
         }else{
-          for(const p of sel) x.bookings.push({id:uid(),date,player:p,in:kind==='in'?amount:0,out:kind==='out'?amount:0});
+          for(const p of sel) x.bookings.push({id:uid(),date,player:p,in:kind==='in'?amount:0,out:kind==='out'?amount:0,at:now(),ts:now()});
           const total=sign*amount*sel.size;
-          x.balance=had?x.balance+total:before+total;
+          setBalance(x,had?x.balance+total:before+total);
         }
       },'Gespeichert');
     };
@@ -739,8 +801,8 @@ function bookingSheet(id){
       closeSheet();
       commit(x=>{
         const o=x.bookings.find(q=>q.id===id), net=(o.in||0)-(o.out||0);
-        x.bookings=x.bookings.filter(q=>q.id!==id); x.balance-=net;
-        if(!x.bookings.some(q=>q.date===o.date)) x.balances=x.balances.filter(q=>q.date!==o.date);
+        x.bookings=x.bookings.filter(q=>q.id!==id); tombstone(x,id); setBalance(x,x.balance-net);
+        if(!x.bookings.some(q=>q.date===o.date)){ x.balances=x.balances.filter(q=>q.date!==o.date); tombstone(x,'bal:'+o.date); }
       },'Gelöscht');
     };
     upd();
@@ -752,7 +814,7 @@ function balanceSheet(){
     <input name="v" type="number" inputmode="decimal" step="any" required value="${rnd2(S.data.balance)}">
     <small>Gewinn und Anteilswert rechnen sich daraus neu. Die Anteile der Spieler bleiben gleich.</small></label>
     <div class="actions"><button class="btn" type="submit">Speichern</button></div></form>`,sh=>{
-    $('#kf',sh).onsubmit=ev=>{ev.preventDefault(); const v=parseFloat(ev.target.v.value); if(!isFinite(v)) return; closeSheet(); commit(x=>{x.balance=v;},'Kontostand gesetzt');};
+    $('#kf',sh).onsubmit=ev=>{ev.preventDefault(); const v=parseFloat(ev.target.v.value); if(!isFinite(v)) return; closeSheet(); commit(x=>{setBalance(x,v);},'Kontostand gesetzt');};
   });
 }
 function fabSheet(){
@@ -765,11 +827,15 @@ function fabSheet(){
 /* ======================================================================
    Aktionen
    ====================================================================== */
-async function copyJSON(){
-  const txt=JSON.stringify(S.data,null,2);
-  try{await navigator.clipboard.writeText(txt); toast('In die Zwischenablage kopiert');}
-  catch(e){toast('Kopieren nicht möglich, nutze „Als Datei speichern“');}
+async function copyText(txt,msg){
+  try{await navigator.clipboard.writeText(txt); toast(msg||'In die Zwischenablage kopiert');}
+  catch(e){
+    const ta=document.createElement('textarea'); ta.value=txt; ta.style.cssText='position:fixed;opacity:0'; document.body.appendChild(ta); ta.select();
+    let ok=false; try{ok=document.execCommand('copy');}catch(x){} ta.remove();
+    toast(ok?(msg||'In die Zwischenablage kopiert'):'Kopieren nicht möglich');
+  }
 }
+const copyJSON=()=>copyText(JSON.stringify(S.data,null,2),'Daten kopiert');
 function exportJSON(){
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([JSON.stringify(S.data,null,2)],{type:'application/json'}));
@@ -783,25 +849,35 @@ const actions={
   editround:el=>roundSheet(el.dataset.id),
   editbooking:el=>bookingSheet(el.dataset.id),
   fab:()=>{const t=S.ui.tab; if(t==='games') roundSheet(); else if(t==='acct') bookingSheet(); else fabSheet();},
-  pull:()=>pullNow(true),
-  pullmanual:()=>pullNow(true),
-  push:()=>pushNow(true),
+  pull:()=>syncNow(true),
   state:()=>{
-    if(S.err){toast(S.err); S.meta.dirty?pushNow(true):pullNow(true);}
-    else if(S.meta.dirty&&hasToken()) pushNow(true);
-    else if(S.meta.dirty){S.ui.tab='more'; render(); window.scrollTo(0,0);}
-    else pullNow(true);
+    if(S.err){toast(S.err); syncNow(true);}
+    else if(S.meta.dirty&&!hasToken()){S.ui.tab='more'; render(); window.scrollTo(0,0);}
+    else syncNow(true);
   },
   editbalance:()=>balanceSheet(),
   export:()=>exportJSON(),
   copy:()=>copyJSON(),
+  copycode:()=>copyText(inviteCode(),'Einladungscode kopiert'),
+  share:async()=>{
+    const url=inviteLink();
+    if(navigator.share){
+      try{await navigator.share({title:'Casino-Kasse',text:'Öffne den Link einmal, dann bist du mit der Casino-Kasse verbunden.',url}); return;}
+      catch(e){ if(e&&e.name==='AbortError') return; }
+    }
+    copyText(url,'Einladungslink kopiert');
+  },
+  disconnect:()=>{
+    if(!confirm('Zugang auf diesem Gerät entfernen? Nicht abgeglichene Änderungen bleiben lokal erhalten.')) return;
+    S.cfg.token=''; persist(); render();
+  },
   delplayer:el=>{
     const n=el.dataset.name; if(!confirm(n+' entfernen?')) return;
-    commit(x=>{x.players=x.players.filter(p=>p!==n);},'Entfernt');
+    commit(x=>{x.pmeta[n]={...x.pmeta[n],ts:now(),del:true};},'Entfernt');
   },
   reset:()=>{
-    if(!confirm('Alle lokalen Daten auf diesem Gerät verwerfen und neu von der Seite laden? Nicht gespeicherte Änderungen gehen verloren.')) return;
-    S.meta={dirty:false,baseSha:null}; S.data=normalize(FALLBACK||{}); persist(); pullNow(true);
+    if(!confirm('Alle lokalen Daten auf diesem Gerät verwerfen und neu von GitHub bzw. der Seite laden? Nicht abgeglichene Änderungen gehen verloren.')) return;
+    S.meta.dirty=false; S.data=normalize(FALLBACK||{}); persist(); syncNow(true);
   }
 };
 document.addEventListener('click',e=>{
@@ -813,43 +889,59 @@ document.addEventListener('submit',e=>{
   if(f.id==='cfgform'){
     e.preventDefault();
     const v=n=>f.elements[n].value.trim();
-    S.cfg={repo:v('repo').replace(/^https?:\/\/github\.com\//,'').replace(/\/$/,''),branch:v('branch')||'main',path:v('path')||'data.json',token:v('token'),auto:f.elements.auto.checked};
+    S.cfg={...S.cfg,repo:v('repo').replace(/^https?:\/\/github\.com\//,'').replace(/\/$/,''),branch:v('branch')||'main',path:v('path')||'data.json',token:v('token')};
     persist(); render(); toast('Zugang gespeichert');
-    if(hasToken()) pullNow(false);
+    if(hasToken()) syncNow(true);
   }
+  if(f.id==='joinform'){ e.preventDefault(); joinWith(f.elements.code.value); }
   if(f.id==='pform'){
     e.preventDefault();
     const name=f.elements.name.value.trim();
     if(!name) return;
     if(name==='Alle'||S.data.players.some(p=>p.toLowerCase()===name.toLowerCase())) return toast('Diesen Namen gibt es schon');
-    commit(x=>{x.players.push(name);},'Spieler hinzugefügt');
+    commit(x=>{
+      const old=x.pmeta[name];
+      const ord=old?old.ord:Math.max(-1,...Object.values(x.pmeta).map(m=>m.ord))+1;
+      x.pmeta[name]={ord,ts:now(),del:false};
+    },'Spieler hinzugefügt');
   }
 });
 document.addEventListener('change',e=>{
   if(e.target.id!=='imp') return;
   const file=e.target.files[0]; if(!file) return;
   file.text().then(t=>{
+    e.target.value='';
     let j; try{j=JSON.parse(t);}catch(err){return toast('Das ist keine gültige Datei');}
     if(!Array.isArray(j.bookings)&&!Array.isArray(j.rounds)) return toast('Datei enthält keine Kassen-Daten');
-    if(!confirm('Alle Daten auf diesem Gerät durch die Datei ersetzen?')) return;
-    S.data=normalize(j); S.data.updated=new Date().toISOString(); S.rev++; S.meta.dirty=true; persist(); render(); schedulePush(); toast('Daten geladen');
+    if(!confirm('Die Daten aus der Datei mit den vorhandenen Daten zusammenführen?')) return;
+    S.data=merge(S.data,normalize(j)); S.data.updated=new Date().toISOString(); S.rev++; S.meta.dirty=true; persist(); render(); schedulePush(); toast('Daten zusammengeführt');
   });
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape') closeSheet();});
 document.addEventListener('visibilitychange',()=>{
-  if(document.visibilityState==='visible'&&Date.now()-S.lastPull>30000&&!S.meta.dirty) pullNow(false);
+  if(document.visibilityState==='visible'&&Date.now()-S.lastSync>10000) syncNow(false);
 });
-window.addEventListener('online',()=>{renderChrome(); if(S.meta.dirty) schedulePush(); else pullNow(false);});
+window.addEventListener('online',()=>{renderChrome(); syncNow(false);});
 window.addEventListener('offline',renderChrome);
+/* Solange die App offen ist, regelmäßig nachsehen, ob jemand anderes etwas eingetragen hat */
+setInterval(()=>{
+  if(document.visibilityState==='visible'&&!S.busy&&hasToken()&&!document.querySelector('.overlay')) syncNow(false);
+},30000);
 
 /* ======================================================================
    Start
    ====================================================================== */
-render();
-if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
-  navigator.serviceWorker.register('sw.js').catch(()=>{});
-}
-pullNow(false);
+(function start(){
+  const h=location.hash;
+  render();
+  if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
+    navigator.serviceWorker.register('sw.js').catch(()=>{});
+  }
+  if(h.startsWith('#join=')){
+    history.replaceState(null,'',location.pathname+location.search);   // Token nicht in der Adresszeile stehen lassen
+    joinWith(h);
+  }else syncNow(false);
+})();
 </script>
 </body>
 </html>
