@@ -468,12 +468,12 @@
     {
       "id": "0v7rdr1",
       "slot": "Steve Larry und Gogo",
-      "player": "Till",
+      "player": "Luis",
       "start": 1106.48,
       "end": 1060.07,
       "date": "2026-12-18",
       "at": 1797615406367,
-      "ts": 1797615406367
+      "ts": 1797615490364
     }
   ],
   "balances": [
@@ -494,6 +494,6 @@
     }
   ],
   "balance": 1060.07,
-  "balanceTs": 1797615406367,
-  "updated": "2026-12-18T17:36:46.367Z"
+  "balanceTs": 1797615490364,
+  "updated": "2026-12-18T17:38:10.364Z"
 }
