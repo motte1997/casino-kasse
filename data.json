@@ -6,7 +6,8 @@
     "Alex",
     "Luis",
     "Otte",
-    "Luki"
+    "Luki",
+    "Malte"
   ],
   "pmeta": {
     "Aari": {
@@ -27,6 +28,11 @@
     "Luki": {
       "ord": 5,
       "ts": 0,
+      "del": false
+    },
+    "Malte": {
+      "ord": 6,
+      "ts": 1797584070720,
       "del": false
     },
     "Otte": {
@@ -410,5 +416,5 @@
   ],
   "balance": 710,
   "balanceTs": 1793716827971,
-  "updated": "2026-11-03T14:40:27.971Z"
+  "updated": "2026-12-18T08:54:30.720Z"
 }
