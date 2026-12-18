@@ -607,13 +607,13 @@
     },
     {
       "id": "ame7sel",
-      "slot": "Bigger Bahn Bonanza",
+      "slot": "Bigger Barn Bonanza",
       "player": "Luis",
       "start": 936.28,
       "end": 865.09,
       "date": "2026-12-18",
       "at": 1797629150460,
-      "ts": 1797629150460
+      "ts": 1797629448118
     }
   ],
   "balances": [
@@ -634,6 +634,6 @@
     }
   ],
   "balance": 865.09,
-  "balanceTs": 1797629150460,
-  "updated": "2026-12-18T21:25:50.460Z"
+  "balanceTs": 1797629448118,
+  "updated": "2026-12-18T21:30:48.118Z"
 }
